@@ -1210,7 +1210,10 @@ async function generarPDF(modo){
     doc.text(precioTexto, rightX, yy, { align:'right' });
   }
 
-  let grandTotal = 0;
+  // Todos los precios que ve el cliente llevan el recargo (transferencia) ya incluido.
+  // grandTotal queda con el precio de la calculadora (para historial y planilla internos).
+  const cr = x => Math.round(x * (1 + RECARGO_TRANSF));
+  let grandTotal = 0, totalCliente = 0;
   const groups = {};
   const order = [];
   frentes.forEach(f => {
@@ -1231,10 +1234,11 @@ async function generarPDF(modo){
     const rows = groups[tkey].map(f => {
       const c = calcularFrente(f);
       grandTotal += c.total;
+      totalCliente += cr(c.total);
       if (t.opciones){
-        return [f.desc || '-', c.items[0] ? c.items[0].label : '-', fmt(c.total)];
+        return [f.desc || '-', c.items[0] ? c.items[0].label : '-', fmt(cr(c.total))];
       }
-      return [f.desc || '-', fmt(c.total)];
+      return [f.desc || '-', fmt(cr(c.total))];
     });
 
     doc.autoTable({
@@ -1259,19 +1263,19 @@ async function generarPDF(modo){
     groups[tkey].forEach(f => {
       const agregados = [];
       if (tiene('carbonero') && (f.carbonero||0) > 0){
-        agregados.push({ label:'Agrego: cajón carbonero', val: val('v_'+f.template+'_carbonero') });
+        agregados.push({ label:'Agrego: cajón carbonero', val: cr(val('v_'+f.template+'_carbonero') * f.carbonero) });
       } else if (tiene('carbonero')){
         carboneroFalta = true;
-        carboneroPrecio = carboneroPrecio || val('v_'+f.template+'_carbonero');
+        carboneroPrecio = carboneroPrecio || cr(val('v_'+f.template+'_carbonero'));
       }
       if (tiene('cubiertero') && (f.cubiertero||0) > 0){
-        agregados.push({ label:'Agrego: cajón cubiertero', val: val('v_'+f.template+'_cubiertero') });
+        agregados.push({ label:'Agrego: cajón cubiertero', val: cr(val('v_'+f.template+'_cubiertero') * f.cubiertero) });
       } else if (tiene('cubiertero')){
         cubierteroFalta = true;
-        cubierteroPrecio = cubierteroPrecio || val('v_'+f.template+'_cubiertero');
+        cubierteroPrecio = cubierteroPrecio || cr(val('v_'+f.template+'_cubiertero'));
       }
       if (t.estante && (f.anchoEstantes||0) > 0){
-        agregados.push({ label:'Agrego: estantes internos (' + mostrarNum(f.anchoEstantes) + ' m)', val: calcularFrente(f).items.find(i => i.label === 'Estantes internos').value });
+        agregados.push({ label:'Agrego: estantes internos (' + mostrarNum(f.anchoEstantes) + ' m)', val: cr(calcularFrente(f).items.find(i => i.label === 'Estantes internos').value) });
       }
       if (!agregados.length) return;
       if (y > 282){ doc.addPage(); y = 20; }
@@ -1345,7 +1349,7 @@ async function generarPDF(modo){
   doc.setDrawColor(217,118,43); doc.setLineWidth(0.8);
   doc.line(marginX, y-4, rightX, y-4);
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(30,30,30);
-  const totalTransf = Math.round(grandTotal * (1 + RECARGO_TRANSF));
+  const totalTransf = totalCliente; // suma de los precios que ya se muestran con recargo
   doc.text('Total a abonar: ' + fmt(totalTransf), rightX, y+3, { align:'right' });
   y += 8.5;
   doc.setFont('helvetica','bold'); doc.setFontSize(13.5); doc.setTextColor(217,118,43);
@@ -1422,13 +1426,14 @@ function textoWhatsApp(numero){
   let total = 0;
   const lineas = frentes.map(f => {
     const c = calcularFrente(f);
-    total += c.total;
-    return '• ' + (f.desc || TEMPLATES[f.template].label) + ': ' + fmt(c.total);
+    const pc = Math.round(c.total * (1 + RECARGO_TRANSF));
+    total += pc;
+    return '• ' + (f.desc || TEMPLATES[f.template].label) + ': ' + fmt(pc);
   });
   return (cliente ? 'Hola ' + cliente + '! ' : 'Hola! ') +
     'Te paso el presupuesto ' + formatoNumero(numero || proximoNumero()) + ' de Diseño & Alma:\n\n' +
-    lineas.join('\n') + '\n\nTotal a abonar: ' + fmt(Math.round(total * (1 + RECARGO_TRANSF))) + '\n' +
-    '*Pagando en efectivo 10% de descuento: ' + fmt(Math.round(Math.round(total * (1 + RECARGO_TRANSF)) * (1 - DESC_EFECTIVO))) + '*\n\n' +
+    lineas.join('\n') + '\n\nTotal a abonar: ' + fmt(total) + '\n' +
+    '*Pagando en efectivo 10% de descuento: ' + fmt(Math.round(total * (1 - DESC_EFECTIVO))) + '*\n\n' +
     'Seña del 50% al iniciar y 50% al finalizar. Válido por ' + DIAS_VALIDEZ + ' días.\n' +
     'Te adjunto el PDF con el detalle. Cualquier consulta, avisame.';
 }
